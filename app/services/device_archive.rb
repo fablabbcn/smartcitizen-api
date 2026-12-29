@@ -45,19 +45,17 @@ class DeviceArchive
 
   def self.data_array device
     data = {}
-    keys = Array.new(device.sensor_map.keys.length)
-    device.sensor_map.keys.each_with_index do |key, index|
-      metric_id = device.find_sensor_id_by_key(key)
-
-      return unless component = device.components.detect{ |c| c["sensor_id"] == metric_id }
-      values = self.sensor_data(device, key)
+    components = device.components.includes(sensor: :measurement).select(&:measurement)
+    keys = []
+    components.each_with_index do |component, index|
+      sensor = component.sensor
+      keys << "#{sensor.measurement.name} in #{sensor.unit} (#{sensor.name})"
+      values = self.sensor_data(device, component.key)
       values.each do |v|
         time = Time.at(v[0]/1000).utc
-        data[time] ||= Array.new(device.sensor_map.keys.length)
+        data[time] ||= Array.new(components.length)
         data[time][index] = component.calibrated_value(v[1])
       end
-      sensor = Sensor.find(device.sensor_map[key])
-      keys[index] = "#{sensor.measurement.name} in #{sensor.unit} (#{sensor.name})"
     end
     return [["timestamp"] + keys] + data.sort_by { |k, _| k.to_i }
   end

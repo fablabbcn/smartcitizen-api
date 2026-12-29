@@ -1,5 +1,6 @@
 require 'rails_helper'
 require 'fog-aws'
+require 'csv'
 
 def kairos_query(key)
   {metrics:[{tags:{device_id:[device.id]},name: key}], cache_time: 0, start_absolute: 1262304000000}
@@ -58,6 +59,7 @@ describe DeviceArchive do
     before do
       Fog.mock!
       ENV['s3_bucket'] = 'testbuket'
+      fake_s3_connection.reset_data
       # create fake bucket
       fake_s3_connection.directories.create(key: 'testbuket')
 
@@ -70,6 +72,21 @@ describe DeviceArchive do
       expect(s3_file_content).to eq(csv)
       expect(s3_file.key).to eq("devices/#{device.id}/csv_archive.csv")
       expect(s3_file.content_disposition).to eq("attachment; filename=#{device.id}_#{(Time.now.to_f * 1000).to_i}.csv")
+    end
+
+    it 'omits sensors without measurements and keeps the remaining columns aligned' do
+      Sensor.find(14).update!(measurement: nil)
+      expect(Kairos).not_to receive(:http_post_to).with("/datapoints/query", kairos_query("light"))
+
+      expected = CSV.parse(csv).map { |row| row.values_at(0, 1, 3, 4) }
+      expect(CSV.parse(s3_file_content)).to eq(expected)
+    end
+
+    it 'writes only the timestamp header when no sensor has a measurement' do
+      device.sensors.update_all(measurement_id: nil)
+      expect(Kairos).not_to receive(:http_post_to)
+
+      expect(s3_file_content).to eq("timestamp\n")
     end
   end
 
